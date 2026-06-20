@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Spider Clock</title>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;background:#080808;display:flex;flex-direction:column;justify-content:center;align-items:center;overflow:hidden}
+canvas{display:block}
+#digital{margin-top:14px;font-family:'Courier New',monospace;font-size:18px;letter-spacing:6px;color:rgba(255,255,255,0.38)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="digital">00:00:00</div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const SIZE = Math.min(window.innerWidth, window.innerHeight, 620);
+canvas.width = canvas.height = SIZE;
+const cx = SIZE/2, cy = SIZE/2, R = SIZE/2 - 10;
+const sc = SIZE/620; // scale factor
+
+// ── OFFSCREEN: static clock face ──
+const faceC = document.createElement('canvas');
+faceC.width = faceC.height = SIZE;
+const fc = faceC.getContext('2d');
+
+// ── OFFSCREEN: gear sprite ──
+const gearC = document.createElement('canvas');
+const GS = Math.round(SIZE*0.25);
+gearC.width = gearC.height = GS;
+const gc = gearC.getContext('2d');
+
+// ═══════════════════════════════════════════
+// DRAW LACE GEAR onto offscreen canvas
+// ═══════════════════════════════════════════
+function drawGearSprite(c, gx, gy, gr, teeth, phase){
+  const N=teeth*2;
+  c.beginPath();
+  for(let i=0;i<=N;i++){
+    const a=i/N*Math.PI*2-Math.PI/2+phase;
+    const r=i%2===0?gr:gr*0.83;
+    if(i===0) c.moveTo(gx+Math.cos(a)*r, gy+Math.sin(a)*r);
+    else c.lineTo(gx+Math.cos(a)*r, gy+Math.sin(a)*r);
+  }
+  c.closePath();
+  c.fillStyle='rgba(10,10,10,0.9)'; c.fill();
+  c.strokeStyle='rgba(255,255,255,0.68)'; c.lineWidth=1; c.stroke();
+  [gr*0.72,gr*0.52,gr*0.32].forEach((r,i)=>{
+    c.beginPath(); c.arc(gx,gy,r,0,Math.PI*2);
+    c.strokeStyle=`rgba(255,255,255,${0.48-i*0.1})`; c.lineWidth=0.85; c.stroke();
+  });
+  for(let i=0;i<8;i++){
+    const a=i/8*Math.PI*2+phase;
+    c.beginPath();
+    c.moveTo(gx+Math.cos(a)*gr*0.28, gy+Math.sin(a)*gr*0.28);
+    c.lineTo(gx+Math.cos(a)*gr*0.68, gy+Math.sin(a)*gr*0.68);
+    c.strokeStyle='rgba(255,255,255,0.35)'; c.lineWidth=0.85; c.stroke();
+  }
+  for(let i=0;i<teeth;i++){
+    const a=(i+0.5)/teeth*Math.PI*2-Math.PI/2+phase;
+    c.beginPath(); c.arc(gx+Math.cos(a)*gr*0.79, gy+Math.sin(a)*gr*0.79, 2,0,Math.PI*2);
+    c.fillStyle='rgba(255,255,255,0.62)'; c.fill();
+  }
+  c.beginPath(); c.arc(gx,gy,gr*0.14,0,Math.PI*2);
+  c.fillStyle='#111'; c.fill();
+  c.strokeStyle='rgba(255,255,255,0.45)'; c.lineWidth=0.9; c.stroke();
+}
+
+// Pre-render gear sprite
+const ghalf = GS/2;
+drawGearSprite(gc, ghalf, ghalf, ghalf*0.88, 16, 0);
+
+// ═══════════════════════════════════════════
+// STATIC CLOCK FACE
+// ═══════════════════════════════════════════
+function buildFace(){
+  fc.clearRect(0,0,SIZE,SIZE);
+  // Outer rings
+  fc.beginPath(); fc.arc(cx,cy,R,0,Math.PI*2);
+  fc.strokeStyle='rgba(255,255,255,0.09)'; fc.lineWidth=1.5; fc.stroke();
+  fc.beginPath(); fc.arc(cx,cy,R-8,0,Math.PI*2);
+  fc.fillStyle='#0c0c0c'; fc.fill();
+  fc.strokeStyle='rgba(255,255,255,0.13)'; fc.lineWidth=1; fc.stroke();
+  fc.beginPath(); fc.arc(cx,cy,R-16,0,Math.PI*2);
+  fc.strokeStyle='rgba(255,255,255,0.04)'; fc.lineWidth=0.8; fc.stroke();
+
+  // Web
+  fc.globalAlpha=0.11;
+  for(let i=0;i<8;i++){
+    const a=i/8*Math.PI*2;
+    fc.beginPath(); fc.moveTo(cx,cy);
+    fc.lineTo(cx+Math.cos(a)*210*sc, cy+Math.sin(a)*210*sc);
+    fc.strokeStyle='rgba(255,255,255,0.9)'; fc.lineWidth=0.6; fc.stroke();
+  }
+  [50,95,140,188].map(r=>r*sc).forEach(r=>{
+    fc.beginPath(); fc.arc(cx,cy,r,0,Math.PI*2);
+    fc.strokeStyle='rgba(255,255,255,0.7)'; fc.lineWidth=0.55; fc.stroke();
+  });
+  fc.globalAlpha=1;
+
+  // Ticks
+  for(let i=0;i<60;i++){
+    const a=i/60*Math.PI*2-Math.PI/2;
+    const big=i%5===0;
+    const r1=(R-8)-(big?20:10), r2=R-10;
+    fc.beginPath();
+    fc.moveTo(cx+Math.cos(a)*r1, cy+Math.sin(a)*r1);
+    fc.lineTo(cx+Math.cos(a)*r2, cy+Math.sin(a)*r2);
+    fc.strokeStyle=big?'rgba(255,255,255,0.80)':'rgba(255,255,255,0.24)';
+    fc.lineWidth=big?2:0.8; fc.lineCap='round'; fc.stroke();
+  }
+
+  // Numerals
+  [12,1,2,3,4,5,6,7,8,9,10,11].forEach((n,i)=>{
+    const a=i/12*Math.PI*2-Math.PI/2;
+    const nr=R-52;
+    const big=(n===12||n===3||n===6||n===9);
+    fc.font=`${big?'600':'400'} ${big?Math.round(22*sc):Math.round(18*sc)}px Cinzel,serif`;
+    fc.fillStyle=`rgba(255,255,255,${big?0.85:0.70})`;
+    fc.textAlign='center'; fc.textBaseline='middle';
+    fc.fillText(n, cx+Math.cos(a)*nr, cy+Math.sin(a)*nr);
+  });
+}
+
+// ═══════════════════════════════════════════
+// MECHANICAL SPIDER — drawn relative to (0,0), called with ctx.translate
+// ═══════════════════════════════════════════
+function drawMechSpider(c, s, breatheScale){
+  c.save();
+  c.scale(s,s);
+
+  // ── 8 SHARP MECHANICAL LEGS ──
+  // Each leg: 3 segments (femur → patella → tibia+tarsus)
+  // They are long, sharp, angular like the reference image
+  // Left legs fan upward-left, right legs fan upward-right
+  const legs = [
+    // LEFT SIDE (4 legs) — [femurEnd, patellaEnd, tipEnd, lineWidth]
+    { pts:[[-22,-8],[-70,-55],[-130,-48]], w:[5,3.5,2.2] },
+    { pts:[[-22, 2],[-68,-12],[-128, 8]], w:[4.5,3.2,2.0] },
+    { pts:[[-22,14],[-65, 28],[-120, 55]], w:[4,3,1.8] },
+    { pts:[[-20,24],[-58, 58],[-100, 95]], w:[3.5,2.6,1.6] },
+    // RIGHT SIDE (4 legs)
+    { pts:[[22,-8], [70,-55], [130,-48]], w:[5,3.5,2.2] },
+    { pts:[[22, 2], [68,-12], [128, 8]], w:[4.5,3.2,2.0] },
+    { pts:[[22,14], [65, 28], [120, 55]], w:[4,3,1.8] },
+    { pts:[[20,24], [58, 58], [100, 95]], w:[3.5,2.6,1.6] },
+  ];
+
+  legs.forEach(({pts,w})=>{
+    const [p0,p1,p2] = pts;
+    // Femur
+    c.beginPath(); c.moveTo(0,0); c.lineTo(p0[0],p0[1]);
+    c.strokeStyle='rgba(255,255,255,0.0)'; c.lineWidth=w[0]; c.lineCap='round'; c.stroke();
+
+    // Femur → Patella
+    c.beginPath(); c.moveTo(p0[0],p0[1]); c.lineTo(p1[0],p1[1]);
+    c.strokeStyle='rgba(30,30,30,1)';
+    c.lineWidth=w[0]+1; c.lineCap='round'; c.stroke();
+    c.beginPath(); c.moveTo(p0[0],p0[1]); c.lineTo(p1[0],p1[1]);
+    c.strokeStyle='rgba(255,255,255,0.88)';
+    c.lineWidth=w[0]; c.lineCap='round'; c.stroke();
+
+    // Patella → Tibia (sharp angular kink)
+    c.beginPath(); c.moveTo(p1[0],p1[1]); c.lineTo(p2[0],p2[1]);
+    c.strokeStyle='rgba(20,20,20,1)';
+    c.lineWidth=w[1]+1; c.lineCap='round'; c.stroke();
+    c.beginPath(); c.moveTo(p1[0],p1[1]); c.lineTo(p2[0],p2[1]);
+    c.strokeStyle='rgba(220,220,220,0.78)';
+    c.lineWidth=w[1]; c.lineCap='round'; c.stroke();
+
+    // Tarsus sharp tip (thin final segment extending further)
+    const dx=p2[0]-p1[0], dy=p2[1]-p1[1];
+    const len=Math.sqrt(dx*dx+dy*dy);
+    const tip=[p2[0]+dx/len*22, p2[1]+dy/len*22];
+    c.beginPath(); c.moveTo(p2[0],p2[1]); c.lineTo(tip[0],tip[1]);
+    c.strokeStyle='rgba(180,180,180,0.55)';
+    c.lineWidth=w[2]; c.lineCap='round'; c.stroke();
+
+    // Joint dots (mechanical look)
+    c.beginPath(); c.arc(p0[0],p0[1],w[0]*0.7,0,Math.PI*2);
+    c.fillStyle='#1a1a1a'; c.fill();
+    c.strokeStyle='rgba(255,255,255,0.6)'; c.lineWidth=0.8; c.stroke();
+    c.beginPath(); c.arc(p1[0],p1[1],w[1]*0.7,0,Math.PI*2);
+    c.fillStyle='#1a1a1a'; c.fill();
+    c.strokeStyle='rgba(255,255,255,0.5)'; c.lineWidth=0.7; c.stroke();
+  });
+
+  // ── BODY: clockwork abdomen ──
+  c.save();
+  c.scale(1, breatheScale);
+
+  // Abdomen outline (elongated oval, dark with bright rim)
+  c.beginPath(); c.ellipse(0,20,20,26,0,0,Math.PI*2);
+  c.fillStyle='#111'; c.fill();
+  c.strokeStyle='rgba(255,255,255,0.75)'; c.lineWidth=1.5; c.stroke();
+
+  // Abdomen inner gear rings (clockwork detail)
+  c.beginPath(); c.ellipse(0,20,14,18,0,0,Math.PI*2);
+  c.strokeStyle='rgba(255,255,255,0.30)'; c.lineWidth=0.8; c.stroke();
+  c.beginPath(); c.ellipse(0,20,8,10,0,0,Math.PI*2);
+  c.strokeStyle='rgba(255,255,255,0.22)'; c.lineWidth=0.7; c.stroke();
+
+  // Abdomen cross-hatch detail
+  for(let i=-3;i<=3;i++){
+    c.beginPath(); c.moveTo(i*5,8); c.lineTo(i*5,38);
+    c.strokeStyle='rgba(255,255,255,0.07)'; c.lineWidth=0.5; c.stroke();
+  }
+
+  // Abdomen highlight arc
+  c.beginPath(); c.ellipse(-4,12,9,7,-0.4,0,Math.PI*1.1);
+  c.strokeStyle='rgba(255,255,255,0.22)'; c.lineWidth=1.2; c.stroke();
+
+  // Hourglass marking (dark spot)
+  c.beginPath(); c.ellipse(0,20,6,9,0,0,Math.PI*2);
+  c.fillStyle='rgba(0,0,0,0.55)'; c.fill();
+  c.restore();
+
+  // ── CEPHALOTHORAX (thorax/head, upper oval) ──
+  // Dark skeletal body with exposed gear
+  c.beginPath(); c.ellipse(0,-4,18,17,0,0,Math.PI*2);
+  c.fillStyle='#0f0f0f'; c.fill();
+  c.strokeStyle='rgba(255,255,255,0.72)'; c.lineWidth=1.4; c.stroke();
+
+  // Inner detail ring
+  c.beginPath(); c.ellipse(0,-4,12,11,0,0,Math.PI*2);
+  c.strokeStyle='rgba(255,255,255,0.25)'; c.lineWidth=0.7; c.stroke();
+
+  // Rivet details
+  [[-12,-4],[12,-4],[0,-15],[0,7]].forEach(([rx,ry])=>{
+    c.beginPath(); c.arc(rx,ry,2,0,Math.PI*2);
+    c.fillStyle='#1c1c1c'; c.fill();
+    c.strokeStyle='rgba(255,255,255,0.55)'; c.lineWidth=0.8; c.stroke();
+  });
+
+  // ── HEAD (small dark capsule atop thorax) ──
+  c.beginPath(); c.ellipse(0,-18,11,10,0,0,Math.PI*2);
+  c.fillStyle='#0d0d0d'; c.fill();
+  c.strokeStyle='rgba(255,255,255,0.70)'; c.lineWidth=1.3; c.stroke();
+
+  // ── EYES: 2 large glowing lens eyes + 4 small ──
+  // Large primary eyes
+  [[-5,-21],[5,-21]].forEach(([ex,ey])=>{
+    // Outer ring
+    c.beginPath(); c.arc(ex,ey,4.2,0,Math.PI*2);
+    c.fillStyle='#050505'; c.fill();
+    c.strokeStyle='rgba(255,255,255,0.85)'; c.lineWidth=1.3; c.stroke();
+    // Inner glow
+    c.beginPath(); c.arc(ex,ey,2.2,0,Math.PI*2);
+    c.fillStyle='rgba(255,255,255,0.12)'; c.fill();
+    // Lens shine
+    c.beginPath(); c.arc(ex-1.2,ey-1.2,1.2,0,Math.PI*2);
+    c.fillStyle='rgba(255,255,255,0.72)'; c.fill();
+  });
+
+  // Small secondary eyes
+  [[-10,-16],[10,-16],[-5,-14],[5,-14]].forEach(([ex,ey],i)=>{
+    const r=i<2?2.6:1.8;
+    c.beginPath(); c.arc(ex,ey,r,0,Math.PI*2);
+    c.fillStyle='#080808'; c.fill();
+    c.strokeStyle=`rgba(255,255,255,${i<2?0.65:0.48})`; c.lineWidth=0.8; c.stroke();
+    c.beginPath(); c.arc(ex-0.5,ey-0.5,0.8,0,Math.PI*2);
+    c.fillStyle='rgba(255,255,255,0.55)'; c.fill();
+  });
+
+  // ── CHELICERAE: sharp mechanical fangs ──
+  [[-6,-10],[6,-10]].forEach(([fx,fy],side)=>{
+    const dir = side===0?-1:1;
+    c.beginPath();
+    c.moveTo(fx,fy);
+    c.lineTo(fx+dir*3, fy+8);
+    c.lineTo(fx+dir*5, fy+5);
+    c.closePath();
+    c.fillStyle='rgba(230,230,230,0.85)'; c.fill();
+    c.strokeStyle='rgba(255,255,255,0.5)'; c.lineWidth=0.5; c.stroke();
+  });
+
+  // ── PEDIPALPS: thin articulated ──
+  [[-9,-18],[9,-18]].forEach(([px,py],i)=>{
+    const dir=i===0?-1:1;
+    c.beginPath();
+    c.moveTo(px,py);
+    c.lineTo(px+dir*6,-26);
+    c.lineTo(px+dir*10,-30);
+    c.strokeStyle='rgba(255,255,255,0.60)'; c.lineWidth=1.4; c.lineCap='round';
+    c.lineJoin='round'; c.stroke();
+    c.beginPath(); c.arc(px+dir*10,-30,1.5,0,Math.PI*2);
+    c.fillStyle='rgba(255,255,255,0.6)'; c.fill();
+  });
+
+  // ── SMALL INTERNAL GEAR (visible in thorax center) ──
+  drawMiniGear(c, 0, -4, 8, 10);
+
+  // ── SPINNERETS ──
+  c.beginPath(); c.moveTo(-4,45); c.quadraticCurveTo(0,52,4,45);
+  c.strokeStyle='rgba(255,255,255,0.45)'; c.lineWidth=1.8; c.lineCap='round'; c.stroke();
+  c.beginPath(); c.moveTo(-2.5,49); c.quadraticCurveTo(0,54.5,2.5,49);
+  c.strokeStyle='rgba(255,255,255,0.28)'; c.lineWidth=1.3; c.stroke();
+
+  c.restore();
+}
+
+function drawMiniGear(c, gx, gy, gr, teeth){
+  const N=teeth*2;
+  c.beginPath();
+  for(let i=0;i<=N;i++){
+    const a=i/N*Math.PI*2;
+    const r=i%2===0?gr:gr*0.78;
+    if(i===0) c.moveTo(gx+Math.cos(a)*r, gy+Math.sin(a)*r);
+    else c.lineTo(gx+Math.cos(a)*r, gy+Math.sin(a)*r);
+  }
+  c.closePath();
+  c.fillStyle='rgba(20,20,20,0.9)'; c.fill();
+  c.strokeStyle='rgba(255,255,255,0.5)'; c.lineWidth=0.7; c.stroke();
+  // spokes
+  for(let i=0;i<4;i++){
+    const a=i/4*Math.PI*2;
+    c.beginPath();
+    c.moveTo(gx+Math.cos(a)*gr*0.25, gy+Math.sin(a)*gr*0.25);
+    c.lineTo(gx+Math.cos(a)*gr*0.65, gy+Math.sin(a)*gr*0.65);
+    c.strokeStyle='rgba(255,255,255,0.3)'; c.lineWidth=0.6; c.stroke();
+  }
+  c.beginPath(); c.arc(gx,gy,gr*0.22,0,Math.PI*2);
+  c.fillStyle='#222'; c.fill();
+  c.strokeStyle='rgba(255,255,255,0.4)'; c.lineWidth=0.6; c.stroke();
+}
+
+// ── CLOCK HANDS ──
+function drawHand(angle, len1, len2, bend, tailLen, w1, w2, wt){
+  const cos=Math.cos(angle), sin=Math.sin(angle);
+  const jx=cx+cos*len1, jy=cy+sin*len1;
+  const ba=angle+bend;
+  const tx=jx+Math.cos(ba)*len2, ty=jy+Math.sin(ba)*len2;
+
+  ctx.save();
+  ctx.shadowColor='rgba(255,255,255,0.28)';
+  ctx.shadowBlur=7;
+
+  // Outline (dark border)
+  ctx.strokeStyle='rgba(0,0,0,0.8)'; ctx.lineWidth=w1+2.5; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(jx,jy); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(jx,jy); ctx.lineTo(tx,ty); ctx.stroke();
+
+  // Seg 1
+  ctx.strokeStyle='rgba(255,255,255,0.92)'; ctx.lineWidth=w1;
+  ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(jx,jy); ctx.stroke();
+  // Seg 2
+  ctx.strokeStyle='rgba(220,220,220,0.78)'; ctx.lineWidth=w2;
+  ctx.beginPath(); ctx.moveTo(jx,jy); ctx.lineTo(tx,ty); ctx.stroke();
+  // Joint
+  ctx.beginPath(); ctx.arc(jx,jy,w1*0.6,0,Math.PI*2);
+  ctx.fillStyle='#1a1a1a'; ctx.fill();
+  ctx.strokeStyle='rgba(255,255,255,0.65)'; ctx.lineWidth=0.8; ctx.stroke();
+
+  if(tailLen>0){
+    const ta=angle+Math.PI;
+    ctx.strokeStyle='rgba(255,255,255,0.32)'; ctx.lineWidth=wt;
+    ctx.beginPath(); ctx.moveTo(cx,cy); ctx.lineTo(cx+Math.cos(ta)*tailLen, cy+Math.sin(ta)*tailLen); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ── STATE ──
+let gearAngle=0, miniGearAngle=0;
+let twitch=0, twitchVel=0;
+let prevSec=-1, breathe=1, breatheT=0;
+let lastTime=0;
+
+// ── MAIN LOOP ──
+function render(now){
+  const dt=Math.min((now-lastTime)/1000,0.05);
+  lastTime=now;
+
+  const time=new Date();
+  const H=time.getHours()%12, M=time.getMinutes(), S=time.getSeconds(), ms=time.getMilliseconds();
+  const sA=(S*1000+ms)/60000*Math.PI*2-Math.PI/2;
+  const mA=(M*60+S+ms/1000)/3600*Math.PI*2-Math.PI/2;
+  const hA=(H*3600+M*60+S)/43200*Math.PI*2-Math.PI/2;
+
+  if(S!==prevSec){
+    prevSec=S;
+    twitchVel+=(Math.random()-0.5)*0.6;
+    document.getElementById('digital').textContent=
+      `${String(time.getHours()).padStart(2,'0')}:${String(M).padStart(2,'0')}:${String(S).padStart(2,'0')}`;
+  }
+  if(Math.random()<0.07) twitchVel+=(Math.random()-0.5)*0.18;
+  twitchVel+=(-twitch*18-twitchVel*8)*dt;
+  twitch+=twitchVel*dt;
+
+  gearAngle+=dt*0.4;
+  miniGearAngle+=dt*1.2;
+  breatheT+=dt;
+  breathe=1+Math.sin(breatheT*0.65)*0.015;
+
+  // ── DRAW ──
+  ctx.clearRect(0,0,SIZE,SIZE);
+  ctx.drawImage(faceC,0,0);
+
+  // Side gears (rotating)
+  [cx-108*sc, cx+108*sc].forEach((gx,i)=>{
+    ctx.save();
+    ctx.translate(gx,cy);
+    ctx.rotate(i===0?gearAngle:-gearAngle);
+    ctx.drawImage(gearC,-ghalf,-ghalf);
+    ctx.restore();
+  });
+
+  // Clock hands (below spider)
+  drawHand(hA,  95*sc,42*sc, 0.22, 0, 6.5,4.5,0);
+  drawHand(mA, 135*sc,50*sc, 0.14, 0, 4.8,3.0,0);
+  drawHand(sA+twitch, 148*sc,46*sc, 0.10, 36*sc, 2.0,1.4,2.0);
+
+  // Spider body (centered, with breathe on abdomen)
+  ctx.save();
+  ctx.translate(cx, cy+12*sc);
+  drawMechSpider(ctx, sc, breathe);
+  ctx.restore();
+
+  // Center pivot
+  ctx.beginPath(); ctx.arc(cx,cy,4.5,0,Math.PI*2);
+  ctx.fillStyle='white'; ctx.globalAlpha=0.92; ctx.fill(); ctx.globalAlpha=1;
+  ctx.beginPath(); ctx.arc(cx,cy,2,0,Math.PI*2);
+  ctx.fillStyle='#222'; ctx.fill();
+
+  requestAnimationFrame(render);
+}
+
+document.fonts.ready.then(()=>{
+  buildFace();
+  requestAnimationFrame(t=>{lastTime=t; render(t);});
+});
+</script>
+</body>
+</html>
